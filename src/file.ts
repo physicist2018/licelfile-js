@@ -1,6 +1,6 @@
 import { LicelFile, LicelProfile } from './types';
 import { isGlued, isPhoton, setMaxDistOnProfile } from './profile';
-import { saveLicelFile, writeLicelFileToBuffer } from './serializer';
+import { writeLicelFileToBuffer } from './serializer';
 
 /**
  * Select a profile from a file matching the given criteria.
@@ -154,22 +154,12 @@ export function setMaxDistOnFile(lf: LicelFile, alt: number): void {
 }
 
 /**
- * Save a LicelFile to disk.
- *
- * @param lf - The file to save
- * @param fname - Output file path
- */
-export function saveFile(lf: LicelFile, fname: string): void {
-  saveLicelFile(lf, fname);
-}
-
-/**
- * Write a LicelFile to a Buffer.
+ * Write a LicelFile to raw bytes.
  *
  * @param lf - The file to serialize
  * @param fname - The filename to include in the first line
- * @returns A Buffer
+ * @returns A Uint8Array
  */
-export function writeFileToBuffer(lf: LicelFile, fname: string): Buffer {
+export function writeFileToBuffer(lf: LicelFile, fname: string): Uint8Array {
   return writeLicelFileToBuffer(lf, fname);
 }

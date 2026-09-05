@@ -1,30 +1,26 @@
-import * as fs from "fs";
-import * as path from "path";
-import AdmZip from "adm-zip";
+import { unzipSync, zipSync, ZipOptions } from "fflate";
 import { LicelFile, LicelPack, LicelProfile } from "./types";
-import { isValidFilename } from "./utils";
+import { baseName, isValidFilename } from "./utils";
 import { loadLicelFileFromBuffer } from "./parser";
-import { saveLicelFile } from "./serializer";
 import { isGlued } from "./profile";
-import {
-  selectProfile,
-  glue,
-  setMaxDistOnFile,
-  writeFileToBuffer,
-} from "./file";
+import { selectProfile, glue, setMaxDistOnFile, writeFileToBuffer } from "./file";
 
 /**
- * Create a new LicelPack by loading files matching a glob mask.
+ * Create a new LicelPack by parsing raw file contents.
  *
- * @param mask - Glob pattern to match Licel files
+ * This is the platform-neutral pack constructor: pass pairs of
+ * `[name, bytes]`, e.g. obtained from fetch() in the browser or from
+ * fs.readFileSync() in Node.
+ *
+ * @param entries - Pairs of file name and raw file bytes
  * @returns A new LicelPack
  */
-export function newLicelPack(mask: string): LicelPack {
+export function newLicelPackFromEntries(
+  entries: Iterable<readonly [string, Uint8Array]>,
+): LicelPack {
   const data = new Map<string, LicelFile>();
-  const files = globSync(mask);
 
-  for (const fname of files) {
-    const buf = fs.readFileSync(fname);
+  for (const [fname, buf] of entries) {
     const lf = loadLicelFileFromBuffer(buf);
     data.set(fname, lf);
   }
@@ -38,32 +34,25 @@ export function newLicelPack(mask: string): LicelPack {
 }
 
 /**
- * Create a new LicelPack by loading files from a zip archive.
+ * Create a new LicelPack by loading files from a zip archive held in memory.
  *
- * @param zipPath - Path to the zip archive
+ * @param zipBytes - The complete zip archive contents
  * @returns A new LicelPack
  */
-export function newLicelPackFromZip(zipPath: string): LicelPack {
-  const data = new Map<string, LicelFile>();
-  const zip = new AdmZip(zipPath);
-  const entries = zip.getEntries();
+export function newLicelPackFromZipBuffer(zipBytes: Uint8Array): LicelPack {
+  const unzipped = unzipSync(zipBytes);
+  const entries: Array<readonly [string, Uint8Array]> = [];
 
-  for (const entry of entries) {
-    if (!isValidFilename(entry.entryName)) continue;
-    if (entry.isDirectory) continue;
+  for (const name of Object.keys(unzipped)) {
+    const normalized = name.replace(/\\/g, "/");
+    if (normalized.endsWith("/")) continue; // directory entry
+    if (!isValidFilename(normalized)) continue;
 
-    const buf = entry.getData();
-    const lf = loadLicelFileFromBuffer(buf);
-    const fullPath = path.join("/", entry.entryName);
-    data.set(fullPath, lf);
+    const fullPath = `/${normalized}`;
+    entries.push([fullPath, unzipped[name]]);
   }
 
-  return computePackTimes({
-    data,
-    startTime: new Date(0),
-    stopTime: new Date(0),
-    zipCompressionLevel: 0,
-  });
+  return newLicelPackFromEntries(entries);
 }
 
 /**
@@ -265,32 +254,24 @@ export function setMaxDistOnPack(pack: LicelPack, alt: number): void {
 }
 
 /**
- * Save all files in the pack to disk.
+ * Serialize all files in the pack into a single zip archive held in memory.
  *
  * @param pack - The pack to save
+ * @returns A Uint8Array containing the zip archive
  */
-export function savePack(pack: LicelPack): void {
-  for (const [fname, lf] of pack.data) {
-    saveLicelFile(lf, fname);
-  }
-}
-
-/**
- * Save all files in the pack to a zip archive.
- *
- * @param pack - The pack to save
- * @param zipPath - Output zip file path
- */
-export function savePackToZip(pack: LicelPack, zipPath: string): void {
-  const zip = new AdmZip();
+export function savePackToZipBuffer(pack: LicelPack): Uint8Array {
+  const files: Record<string, Uint8Array> = {};
 
   for (const [fname, lf] of pack.data) {
-    const entryName = path.basename(fname);
-    const buf = writeFileToBuffer(lf, entryName);
-    zip.addFile(entryName, buf);
+    const entryName = baseName(fname);
+    files[entryName] = writeFileToBuffer(lf, entryName);
   }
 
-  zip.writeZip(zipPath);
+  const opts: ZipOptions =
+    pack.zipCompressionLevel === 0
+      ? {}
+      : { level: pack.zipCompressionLevel as ZipOptions["level"] };
+  return zipSync(files, opts);
 }
 
 // --- Internal helpers ---
@@ -313,54 +294,4 @@ function computePackTimes(pack: LicelPack): LicelPack {
   pack.stopTime = maxStop || new Date(0);
 
   return pack;
-}
-
-/**
- * Simple glob sync implementation (matches Node.js glob patterns).
- * Supports: *, **, ? patterns.
- */
-function globSync(pattern: string): string[] {
-  const dir = path.dirname(pattern);
-  const base = path.basename(pattern);
-
-  let files: string[];
-  try {
-    files = fs.readdirSync(dir);
-  } catch {
-    return [];
-  }
-
-  const regex = globToRegex(base);
-  const result: string[] = [];
-
-  for (const f of files) {
-    if (regex.test(f)) {
-      result.push(path.join(dir, f));
-    }
-  }
-
-  return result.sort();
-}
-
-/**
- * Convert a glob pattern to a regex pattern.
- */
-function globToRegex(pattern: string): RegExp {
-  let regexStr = "";
-
-  for (let i = 0; i < pattern.length; i++) {
-    const c = pattern[i];
-
-    if (c === "*") {
-      regexStr += ".*";
-    } else if (c === "?") {
-      regexStr += ".";
-    } else if (c === ".") {
-      regexStr += "\\.";
-    } else {
-      regexStr += c;
-    }
-  }
-
-  return new RegExp(`^${regexStr}$`);
 }

@@ -1,12 +1,8 @@
 import * as path from "path";
 import * as fs from "fs";
 import {
-  loadLicelFile,
   loadLicelFileFromBuffer,
-  saveLicelFile,
   writeLicelFileToBuffer,
-  newLicelPack,
-  newLicelPackFromZip,
   LicelFile,
   LicelProfile,
   selectProfile,
@@ -19,14 +15,13 @@ import {
   selectProfiles,
   gluePack,
   setMaxDistOnPack,
-  savePack,
-  savePackToZip,
   setMaxDistOnProfile,
   isPhoton,
   isAnalog,
   isGlued,
   scaleFactor,
   profileRaw,
+  writeFileToBuffer,
   DEVICE_ID_PHOTON,
   DEVICE_ID_ANALOG,
   DEVICE_ID_GLUED,
@@ -39,6 +34,14 @@ import {
   btoi,
   isValidFilename,
 } from "../index";
+import {
+  loadLicelFile,
+  newLicelPack,
+  newLicelPackFromZip,
+  savePack,
+  savePackToZip,
+  saveFile,
+} from "../node";
 
 const TESTDATA_DIR = path.resolve(__dirname, "../../testdata");
 const TEST_FILE = path.join(TESTDATA_DIR, "b2651321.051986");
@@ -125,7 +128,7 @@ describe("utils", () => {
       expect(arr[2]).toBe(30000);
       expect(arr[3]).toBe(-1);
 
-      const back = float64ArrayToInt32Buffer(arr);
+      const back = Buffer.from(float64ArrayToInt32Buffer(arr));
       expect(back.readInt32LE(0)).toBe(100);
       expect(back.readInt32LE(4)).toBe(-200);
       expect(back.readInt32LE(8)).toBe(30000);
@@ -468,7 +471,7 @@ describe("roundtrip", () => {
     const roundtrip2Buf = writeLicelFileToBuffer(lf2, "b2651321.051986");
 
     // Second roundtrip should be byte-identical to first
-    expect(roundtrip2Buf.equals(roundtripBuf)).toBe(true);
+    expect(Buffer.from(roundtrip2Buf).equals(Buffer.from(roundtripBuf))).toBe(true);
   });
 
   it("profileRaw → scale → matches original data", () => {
@@ -645,16 +648,13 @@ describe("file aliases", () => {
     lf = loadLicelFile(TEST_FILE);
   });
 
-  it("saveFile delegates to saveLicelFile", () => {
-    // Use dynamic import to avoid circular issues — we just check the function exists
-    const { saveFile } = require("../file");
+  it("saveFile is exported by the node entry", () => {
     expect(typeof saveFile).toBe("function");
   });
 
-  it("writeFileToBuffer delegates to writeLicelFileToBuffer", () => {
-    const { writeFileToBuffer } = require("../file");
+  it("writeFileToBuffer returns raw bytes", () => {
     const buf = writeFileToBuffer(lf, "test.licel");
-    expect(Buffer.isBuffer(buf)).toBe(true);
+    expect(buf instanceof Uint8Array).toBe(true);
     expect(buf.length).toBeGreaterThan(0);
   });
 });

@@ -1,12 +1,13 @@
 import { LicelFile } from './types';
 import { bytesToFloat64Array } from './utils';
+import { asciiSlice } from './bytes';
 import { newLicelProfile, scaleFactor } from './profile';
 
 /**
- * Read a line from a buffer with offset tracking.
+ * Read a line from a byte buffer with offset tracking.
  * Returns the line (without \r\n) and advances the offset past the line.
  */
-function readLine(buf: Buffer, offset: number): { line: string; newOffset: number } {
+function readLine(buf: Uint8Array, offset: number): { line: string; newOffset: number } {
   let end = offset;
 
   while (end < buf.length && buf[end] !== 0x0a) {
@@ -24,7 +25,7 @@ function readLine(buf: Buffer, offset: number): { line: string; newOffset: numbe
     lineEnd--; // strip \r
   }
 
-  const line = buf.toString('ascii', offset, lineEnd);
+  const line = asciiSlice(buf, offset, lineEnd);
   const newOffset = end + 1; // skip \n
 
   return { line: line.replace(/\t+$/, '').replace(/ +$/, ''), newOffset };
@@ -33,7 +34,7 @@ function readLine(buf: Buffer, offset: number): { line: string; newOffset: numbe
 /**
  * Skip exactly 2 bytes (\r\n separator) and return the new offset.
  */
-function skipCRLF(buf: Buffer, offset: number): number {
+function skipCRLF(buf: Uint8Array, offset: number): number {
   if (offset + 2 > buf.length) {
     throw new Error('unexpected end of file while skipping CRLF');
   }
@@ -65,12 +66,13 @@ function parseTimeField(dateStr: string, timeStr: string): Date {
 }
 
 /**
- * Load a LicelFile from a Buffer.
+ * Load a LicelFile from raw bytes.
  *
- * @param buf - The complete file contents as a Buffer
+ * @param buf - The complete file contents (a Uint8Array, e.g. from fetch()
+ *              in the browser or fs.readFileSync() in Node)
  * @returns A parsed LicelFile
  */
-export function loadLicelFileFromBuffer(buf: Buffer): LicelFile {
+export function loadLicelFileFromBuffer(buf: Uint8Array): LicelFile {
   let offset = 0;
 
   // Line 1: usually empty or filename
@@ -163,16 +165,4 @@ export function loadLicelFileFromBuffer(buf: Buffer): LicelFile {
     fileLoaded: true,
     profiles,
   };
-}
-
-/**
- * Load a LicelFile from a file path (Node.js).
- *
- * @param fname - Path to the Licel file
- * @returns A parsed LicelFile
- */
-export function loadLicelFile(fname: string): LicelFile {
-  const fs = require('fs');
-  const buf = fs.readFileSync(fname);
-  return loadLicelFileFromBuffer(buf);
 }

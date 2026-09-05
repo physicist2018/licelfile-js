@@ -2,19 +2,22 @@
 
 A JavaScript/TypeScript library for parsing, processing and saving **Licel format** data files — lidar measurement data from Licel transient recorders.
 
-Licel — лидарный формат данных, используемый в атмосферном дистанционном зондировании. Библиотека полностью поддерживает чтение, запись и модификацию файлов этого формата, включая аналоговые (BT) и фотонные (BC) каналы, склейку каналов (BG), а также работу с наборами файлов через glob-маски и zip-архивы.
+Licel — лидарный формат данных, используемый в атмосферном дистанционном зондировании. Библиотека полностью поддерживает чтение, запись и модификацию файлов этого формата, включая аналоговые (BT) и фотонные (BC) каналы, склейку каналов (BG), а также работу с наборами файлов и zip-архивами.
+
+Библиотека **работает и в браузере, и в Node.js**: основной API не использует Node-специфичные модули и оперирует нативным `Uint8Array`. Файловые обёртки (пути, glob-маски, zip на диске) вынесены в отдельный подпункт `licelfile-js/node`.
 
 ## Features
 
 | Возможность | Описание |
 |-------------|----------|
+| **Browser support** | Платформенно-нейтральное ядро: только `Uint8Array`, без `fs`/`path`/`Buffer`; готово для браузерных бандлеров |
 | **Parsing** | Парсинг бинарных Licel-файлов: извлечение метаданных и профилей измерений |
 | **Data conversion** | Конвертация сырых little-endian int32 в float64 с поправкой на per-channel scaling |
 | **Safe round-trip** | Сохранение → загрузка даёт идентичные данные; scaling обрабатывается прозрачно |
 | **Glue** | Склейка аналогового и фотонного каналов одной длины волны с вычислением коэффициента k |
 | **Trimming** | Обрезка профилей по максимальной высоте (setMaxDist) |
-| **Pack operations** | Загрузка набора файлов по glob-маске, фильтрация, склейка, обрезка |
-| **Zip support** | Загрузка из zip и сохранение в zip |
+| **Pack operations** | Загрузка набора файлов из байтов/zip (in-memory), фильтрация, склейка, обрезка |
+| **Zip support** | Чтение/запись zip-архивов in-memory (fflate), в браузере и в Node |
 | **Profile selection** | Выбор профилей по типу (photon/analog), длине волны и поляризации |
 
 ## Installation
@@ -82,19 +85,27 @@ npm install licelfile-js
 |-------|------|-------------|
 | `startTime` | `Date` | Самое раннее время начала среди всех файлов |
 | `stopTime` | `Date` | Самое позднее время окончания среди всех файлов |
-| `data` | `Map<string, LicelFile>` | Файлы, ключ — полный путь к файлу |
-| `zipCompressionLevel` | `number` | Уровень сжатия zip (0–9, 0 = default) |
+| `data` | `Map<string, LicelFile>` | Файлы, ключ — имя/путь файла |
+| `zipCompressionLevel` | `number` | Уровень сжатия zip (0 = default) |
 
 ### Functions
 
-#### File I/O
+Все бинарные данные передаются и возвращаются как `Uint8Array` (в Node `Buffer` — подкласс `Uint8Array`, поэтому передача `Buffer` тоже работает).
+
+#### File I/O — ядро (браузер + Node)
+
+| Function | Description |
+|----------|-------------|
+| `loadLicelFileFromBuffer(buf: Uint8Array): LicelFile` | Загрузка из байтов (например, `fetch(...).arrayBuffer()`) |
+| `writeLicelFileToBuffer(lf: LicelFile, fname: string): Uint8Array` | Сериализация в байты |
+
+#### File I/O — Node.js (`import from 'licelfile-js/node'`)
 
 | Function | Description |
 |----------|-------------|
 | `loadLicelFile(fname: string): LicelFile` | Загрузка Licel-файла с диска |
-| `loadLicelFileFromBuffer(buf: Buffer): LicelFile` | Загрузка из Buffer (без файловой системы) |
 | `saveLicelFile(lf: LicelFile, fname: string): void` | Сохранение на диск |
-| `writeLicelFileToBuffer(lf: LicelFile, fname: string): Buffer` | Сериализация в Buffer |
+| `saveFile(lf: LicelFile, fname: string): void` | Алиас `saveLicelFile` |
 
 #### Profile operations
 
@@ -105,17 +116,18 @@ npm install licelfile-js
 | `setMaxDistOnFile(lf, alt): void` | Обрезка всех профилей в файле до высоты `alt` (м) |
 | `setMaxDistOnProfile(profile, alt): void` | Обрезка одного профиля |
 | `scaleFactor(profile): number` | Вычисление scaling-фактора для профиля |
-| `profileRaw(profile): Buffer` | Обратное масштабирование данных в сырой int32 LE |
+| `profileRaw(profile): Uint8Array` | Обратное масштабирование данных в сырой int32 LE |
 | `isPhoton(profile): boolean` | Проверка: фотонный канал |
 | `isAnalog(profile): boolean` | Проверка: аналоговый канал |
 | `isGlued(profile): boolean` | Проверка: склеенный канал |
 
-#### Pack operations
+#### Pack operations — ядро (браузер + Node)
 
 | Function | Description |
 |----------|-------------|
-| `newLicelPack(mask: string): LicelPack` | Загрузка файлов по glob-маске |
-| `newLicelPackFromZip(zipPath: string): LicelPack` | Загрузка из zip-архива |
+| `newLicelPackFromEntries(entries): LicelPack` | Загрузка pack из пар `[имя, Uint8Array]` |
+| `newLicelPackFromZipBuffer(zipBytes: Uint8Array): LicelPack` | Загрузка pack из zip-архива in-memory |
+| `savePackToZipBuffer(pack): Uint8Array` | Сериализация pack в zip-архив in-memory |
 | `filterPack(pack, cond): LicelPack` | Фильтрация файлов (возвращает новый pack) |
 | `filterProfilesInPack(pack, cond): LicelPack` | Фильтрация профилей, файлы без подходящих профилей исключаются |
 | `packToProfilesList(pack): LicelProfile[]` | Все профили из всех файлов плоским списком |
@@ -123,8 +135,15 @@ npm install licelfile-js
 | `selectProfiles(pack, isPhoton, wavelength, polarization): LicelProfile[]` | Выбор профилей по критериям |
 | `gluePack(pack, wvl, h1, h2, polarization): void` | Склейка каналов во всех файлах пакета (mutates in place) |
 | `setMaxDistOnPack(pack, alt): void` | Обрезка всех профилей во всех файлах |
+
+#### Pack operations — Node.js (`import from 'licelfile-js/node'`)
+
+| Function | Description |
+|----------|-------------|
+| `newLicelPack(mask: string): LicelPack` | Загрузка файлов по glob-маске |
+| `newLicelPackFromZip(zipPath: string): LicelPack` | Загрузка из zip-архива на диске |
 | `savePack(pack): void` | Сохранение всех файлов на диск |
-| `savePackToZip(pack, zipPath): void` | Сохранение всех файлов в zip-архив |
+| `savePackToZip(pack, zipPath): void` | Сохранение всех файлов в zip-архив на диске |
 
 #### Utilities
 
@@ -134,8 +153,8 @@ npm install licelfile-js
 | `str2Int(str): number` | Парсинг целого числа |
 | `str2Float(str): number` | Парсинг числа с плавающей точкой |
 | `parseTime(s): Date` | Парсинг даты/времени `DD/MM/YYYY HH:mm:ss` |
-| `bytesToFloat64Array(b): Float64Array` | LE int32 Buffer → Float64Array |
-| `float64ArrayToInt32Buffer(data): Buffer` | Float64Array → LE int32 Buffer (с округлением) |
+| `bytesToFloat64Array(b): Float64Array` | LE int32 `Uint8Array` → Float64Array |
+| `float64ArrayToInt32Buffer(data): Uint8Array` | Float64Array → LE int32 `Uint8Array` (с округлением) |
 | `btoi(b): number` | `true` → 1, `false` → 0 |
 | `isValidFilename(filename): boolean` | Валидация имени файла (`^[a-z].*\..+`) |
 
@@ -151,39 +170,53 @@ npm install licelfile-js
 
 ## Usage
 
-### Загрузка и просмотр метаданных
-
-```typescript
-import { loadLicelFile } from 'licelfile-js';
-
-const lf = loadLicelFile('data/measurement.licel');
-console.log('Site:', lf.measurementSite);
-console.log('Start:', lf.measurementStartTime);
-console.log('Profiles:', lf.nDatasets);
-console.log('Site:', lf.measurementSite);
-console.log('Coordinates:', lf.longitude, lf.latitude);
-```
-
-### Загрузка из Buffer
+### Браузер: загрузка по сети и парсинг
 
 ```typescript
 import { loadLicelFileFromBuffer } from 'licelfile-js';
-import * as fs from 'fs';
 
-const buf = fs.readFileSync('data/measurement.licel');
-const lf = loadLicelFileFromBuffer(buf);
+const res = await fetch('data/measurement.licel');
+const bytes = new Uint8Array(await res.arrayBuffer());
+const lf = loadLicelFileFromBuffer(bytes);
+
+console.log('Site:', lf.measurementSite);
+console.log('Start:', lf.measurementStartTime);
+console.log('Profiles:', lf.nDatasets);
 ```
 
-### Сохранение
+### Браузер: загрузка через `<input type="file">`
 
 ```typescript
-import { saveLicelFile, writeLicelFileToBuffer } from 'licelfile-js';
+import { loadLicelFileFromBuffer } from 'licelfile-js';
 
-// На диск
+input.addEventListener('change', async () => {
+  const file = input.files[0];
+  const lf = loadLicelFileFromBuffer(new Uint8Array(await file.arrayBuffer()));
+  console.log('Site:', lf.measurementSite);
+});
+```
+
+### Node.js: загрузка с диска
+
+```typescript
+// Внимание: файловые обёртки живут в подпункте 'licelfile-js/node'
+import { loadLicelFile } from 'licelfile-js/node';
+
+const lf = loadLicelFile('data/measurement.licel');
+console.log('Site:', lf.measurementSite);
+```
+
+### Сериализация
+
+```typescript
+import { writeLicelFileToBuffer } from 'licelfile-js';
+import { saveLicelFile } from 'licelfile-js/node';
+
+// В байты (браузер: можно сохранить как Blob / File)
+const bytes = writeLicelFileToBuffer(lf, 'output.dat');
+
+// На диск (Node.js)
 saveLicelFile(lf, 'output.dat');
-
-// В Buffer
-const buf = writeLicelFileToBuffer(lf, 'output.dat');
 ```
 
 ### Выбор профиля
@@ -228,43 +261,74 @@ import { setMaxDistOnFile } from 'licelfile-js';
 setMaxDistOnFile(lf, 7500);
 ```
 
-### Работа с набором файлов (pack)
+### Работа с набором файлов (pack) в браузере
 
 ```typescript
 import {
-  newLicelPack,
+  newLicelPackFromEntries,
   filterPack,
-  filterProfilesInPack,
   selectProfiles,
   gluePack,
   setMaxDistOnPack,
-  savePack,
-  packToProfilesList,
 } from 'licelfile-js';
 
-// Загрузка всех .licel файлов из директории
-const pack = newLicelPack('data/*.licel');
-console.log('Files:', pack.data.size);
-console.log('Time range:', pack.startTime, '—', pack.stopTime);
+// Соберите пары [имя, байты] — например, из нескольких fetch-ответов
+const entries: Array<[string, Uint8Array]> = [
+  ['b2651321.051986', bytes1],
+  ['b2651322.051986', bytes2],
+];
+const pack = newLicelPackFromEntries(entries);
 
 // Фильтрация файлов по условию
 const sitePack = filterPack(pack, (lf) => lf.measurementSite === 'Observatory');
-
-// Выбор фотонных профилей 1064 нм
-const photon1064 = selectProfiles(pack, true, 1064, '');
-console.log('Found:', photon1064.length);
 
 // Склейка во всех файлах
 gluePack(pack, 355, 500, 2000, '');
 
 // Обрезка всех профилей
 setMaxDistOnPack(pack, 15000);
+```
 
-// Сохранение
+### Pack + zip in-memory (браузер и Node)
+
+```typescript
+import {
+  newLicelPackFromZipBuffer,
+  savePackToZipBuffer,
+  newLicelPackFromEntries,
+} from 'licelfile-js';
+
+// Zip-архив уже в памяти (скачан/загружен пользователем)
+const pack = newLicelPackFromZipBuffer(zipBytes);
+console.log('Files:', pack.data.size);
+
+// Обратно в zip-байты (браузер: Blob из bytes, Node: writeFileSync)
+const outZip = savePackToZipBuffer(pack);
+```
+
+### Pack в Node.js (glob и zip на диске)
+
+```typescript
+import {
+  newLicelPack,
+  filterProfilesInPack,
+  selectProfiles,
+  savePack,
+  savePackToZip,
+  newLicelPackFromZip,
+} from 'licelfile-js/node';
+
+// Загрузка всех .licel файлов из директории по glob-маске
+const pack = newLicelPack('data/*.licel');
+console.log('Files:', pack.data.size);
+console.log('Time range:', pack.startTime, '—', pack.stopTime);
+
+// Сохранение на диск / в zip
 savePack(pack);
+savePackToZip(pack, 'output.zip');
 
-// Получение плоского списка
-const allProfiles = packToProfilesList(pack);
+// Чтение обратно из zip
+const fromZip = newLicelPackFromZip('output.zip');
 ```
 
 ### Фильтрация профилей
@@ -277,18 +341,6 @@ const analogPack = filterProfilesInPack(pack, (pr) => !pr.photon);
 
 // Получить плоский список аналоговых профилей
 const analogList = filterProfilesList(pack, (pr) => !pr.photon);
-```
-
-### Zip-архивы
-
-```typescript
-import { newLicelPackFromZip, savePackToZip } from 'licelfile-js';
-
-// Загрузка из zip
-const pack = newLicelPackFromZip('archive.zip');
-
-// Сохранение в zip
-savePackToZip(pack, 'output.zip');
 ```
 
 ## Licel Format
@@ -320,7 +372,9 @@ Scaling-факторы:
 save → load даёт идентичные данные по всем метаданным и значениям профилей. Scaling обрабатывается прозрачно: при сохранении данные делятся на scaling-фактор и округляются до int32, при загрузке умножаются обратно.
 
 ```typescript
-const original = loadLicelFile('input.licel');
+import { loadLicelFileFromBuffer, writeLicelFileToBuffer } from 'licelfile-js';
+
+const original = loadLicelFileFromBuffer(bytes);
 const buf = writeLicelFileToBuffer(original, 'input.licel');
 const restored = loadLicelFileFromBuffer(buf);
 
@@ -338,20 +392,23 @@ console.log(restored.profiles[0].data[0] === original.profiles[0].data[0]); // t
 ```
 licelfile-js/
 ├── src/
-│   ├── index.ts          # Точка входа — реэкспорт всего публичного API
+│   ├── index.ts          # Точка входа — платформенно-нейтральный публичный API (браузер + Node)
+│   ├── node.ts           # Node.js-обёртки (fs/glob/zip на диске) — подпункт 'licelfile-js/node'
 │   ├── types.ts          # Интерфейсы LicelFile, LicelProfile, LicelPack
 │   ├── constants.ts      # Константы формата
+│   ├── bytes.ts          # Нейтральные байтовые хелперы (ascii, int32 LE, concat)
 │   ├── utils.ts          # Утилиты (парсинг, конвертация данных)
-│   ├── parser.ts         # Загрузка и парсинг .licel файлов
-│   ├── serializer.ts     # Сериализация в Buffer и сохранение на диск
+│   ├── parser.ts         # Парсинг .licel файлов из Uint8Array
+│   ├── serializer.ts     # Сериализация в Uint8Array
 │   ├── profile.ts        # Работа с профилями
 │   ├── file.ts           # Операции над файлами (select, glue, trim)
-│   ├── pack.ts           # Операции над наборами файлов
+│   ├── pack.ts           # Чистые операции над наборами файлов + zip in-memory
 │   └── __tests__/
-│       └── licelfile.test.ts
+│       ├── licelfile.test.ts   # Основные тесты (Node-окружение)
+│       └── browser.test.ts     # Смоук-тест: сборка для браузера без Node-глобалов
 ├── testdata/
 │   └── b2651321.051986   # Тестовый .licel файл
-├── dist/                 # Скомпилированный JavaScript
+├── dist/                 # dist/cjs (CommonJS), dist/esm (ES modules)
 ├── tsconfig.json
 ├── jest.config.js
 ├── package.json
@@ -361,15 +418,22 @@ licelfile-js/
 ### Scripts
 
 ```bash
-npm run build    # Компиляция TypeScript → dist/
-npm test         # Запуск тестов
+npm run build    # Чистая сборка: CJS (tsc) + ESM (esbuild) в dist/
+npm test         # Запуск тестов (включая browser smoke-тест)
 npm run test:watch  # Запуск тестов в watch-режиме
 ```
 
 ### Dependencies
 
-- **Production**: `adm-zip` — работа с zip-архивами
-- **Dev**: `typescript`, `jest`, `ts-jest`, `@types/node`, `@types/jest`, `@types/adm-zip`
+- **Production**: `fflate` — zip/unzip (кросс-платформенный, без зависимостей)
+- **Dev**: `typescript`, `jest`, `ts-jest`, `@types/node`, `@types/jest`, `esbuild`
+
+### Entry points (package exports)
+
+| Import | Содержимое |
+|--------|------------|
+| `licelfile-js` | Ядро: парсинг/сериализация/профили/чистые pack-операции + zip in-memory. Без Node-модулей |
+| `licelfile-js/node` | Node.js-обёртки: `loadLicelFile`, `saveLicelFile`, `newLicelPack`, `newLicelPackFromZip`, `savePack`, `savePackToZip`, `saveFile` |
 
 ### Testing
 
@@ -381,12 +445,13 @@ npm run test:watch  # Запуск тестов в watch-режиме
 - Полный round-trip: проверка идентичности всех 196 560 точек (12 × 16380)
 - Байт-экзактный roundtrip (двойная сериализация)
 - `profileRaw → scale → восстановление исходных данных`
-- Все функции pack (glob, zip, filter, glue, trim, save)
+- Все функции pack (entries/zip/glob, filter, glue, trim, save)
 - Roundtrip с модификациями (обрезка, добавление glued-профиля)
+- Browser smoke-тест: сборка ядра esbuild'ом под браузер и round-trip в окружении без `Buffer`/`process`/`require`
 
 ```bash
 npm test
-# 58 tests, 58 passed
+# 60 tests, 60 passed
 ```
 
 ## License

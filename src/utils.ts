@@ -1,6 +1,7 @@
 /**
  * Utility functions for Licel format parsing.
  */
+import { readInt32LE, writeInt32LE } from './bytes';
 
 /**
  * Convert a string to a boolean.
@@ -63,24 +64,24 @@ export function parseTime(s: string): Date {
 }
 
 /**
- * Convert a Buffer of little-endian int32 values to a Float64Array of float64 values.
+ * Convert a Uint8Array of little-endian int32 values to a Float64Array of float64 values.
  */
-export function bytesToFloat64Array(b: Buffer): Float64Array {
+export function bytesToFloat64Array(b: Uint8Array): Float64Array {
   const n = b.length / 4;
   const arr = new Float64Array(n);
   for (let i = 0; i < n; i++) {
-    arr[i] = b.readInt32LE(i * 4);
+    arr[i] = readInt32LE(b, i * 4);
   }
   return arr;
 }
 
 /**
- * Convert a Float64Array of float64 values to a Buffer of little-endian int32 values.
+ * Convert a Float64Array of float64 values to a Uint8Array of little-endian int32 values.
  */
-export function float64ArrayToInt32Buffer(data: Float64Array): Buffer {
-  const buf = Buffer.alloc(data.length * 4);
+export function float64ArrayToInt32Buffer(data: Float64Array): Uint8Array {
+  const buf = new Uint8Array(data.length * 4);
   for (let i = 0; i < data.length; i++) {
-    buf.writeInt32LE(Math.round(data[i]), i * 4);
+    writeInt32LE(buf, i * 4, Math.round(data[i]));
   }
   return buf;
 }
@@ -106,3 +107,13 @@ export function padLeft(n: number, width: number): string {
 export function isValidFilename(filename: string): boolean {
   return /^[a-z].*\..+/.test(filename);
 }
+
+/**
+ * Get the base file name (last path segment) cross-platform.
+ * Works with both "/" and "\\" separators.
+ */
+export function baseName(p: string): string {
+  const idx = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
+  return idx >= 0 ? p.slice(idx + 1) : p;
+}
+

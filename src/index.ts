@@ -1,8 +1,12 @@
 /**
  * licelfile-js — A JavaScript library for parsing and processing Licel format data files.
  *
- * Supports reading, extracting metadata, converting binary data,
- * and round-tripping files through save/load.
+ * This entry point is platform-neutral and runs in browsers and Node.js alike:
+ * all binary I/O uses Uint8Array and no Node.js built-ins are imported.
+ *
+ * Node-only helpers that touch the filesystem (loadLicelFile, saveLicelFile,
+ * newLicelPack, newLicelPackFromZip, savePack, savePackToZip, saveFile)
+ * are available from the `licelfile-js/node` entry point.
  */
 
 export { LicelFile, LicelProfile, LicelPack } from './types';
@@ -15,9 +19,9 @@ export {
   DEVICE_ID_GLUED,
 } from './constants';
 
-export { loadLicelFileFromBuffer, loadLicelFile } from './parser';
+export { loadLicelFileFromBuffer } from './parser';
 
-export { writeLicelFileToBuffer, saveLicelFile } from './serializer';
+export { writeLicelFileToBuffer } from './serializer';
 
 export {
   newLicelProfile,
@@ -34,13 +38,12 @@ export {
   selectProfile,
   glue,
   setMaxDistOnFile,
-  saveFile,
   writeFileToBuffer,
 } from './file';
 
 export {
-  newLicelPack,
-  newLicelPackFromZip,
+  newLicelPackFromEntries,
+  newLicelPackFromZipBuffer,
   filterPack,
   filterProfilesInPack,
   packToProfilesList,
@@ -48,8 +51,7 @@ export {
   selectProfiles,
   gluePack,
   setMaxDistOnPack,
-  savePack,
-  savePackToZip,
+  savePackToZipBuffer,
 } from './pack';
 
 export {

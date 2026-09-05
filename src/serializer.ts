@@ -1,5 +1,6 @@
 import { LicelFile } from './types';
 import { profileMetadata, profileRaw } from './profile';
+import { asciiToBytes, concatBytes } from './bytes';
 
 /**
  * Format a number with a minimum width, left-padded with zeros.
@@ -59,49 +60,37 @@ function formatThirdLine(lf: LicelFile): string {
 }
 
 /**
- * Serialize a LicelFile to a Buffer.
+ * Serialize a LicelFile to raw bytes.
  *
  * @param lf - The file to serialize
  * @param fname - The filename to include in the first line
- * @returns A Buffer containing the complete Licel file
+ * @returns A Uint8Array containing the complete Licel file
  */
-export function writeLicelFileToBuffer(lf: LicelFile, fname: string): Buffer {
-  const parts: Buffer[] = [];
+export function writeLicelFileToBuffer(lf: LicelFile, fname: string): Uint8Array {
+  const parts: Uint8Array[] = [];
 
   // Line 1
-  parts.push(Buffer.from(formatFirstLine(fname), 'ascii'));
+  parts.push(asciiToBytes(formatFirstLine(fname)));
 
   // Line 2
-  parts.push(Buffer.from(formatSecondLine(lf), 'ascii'));
+  parts.push(asciiToBytes(formatSecondLine(lf)));
 
   // Line 3
-  parts.push(Buffer.from(formatThirdLine(lf), 'ascii'));
+  parts.push(asciiToBytes(formatThirdLine(lf)));
 
   // Profile headers
   for (const p of lf.profiles) {
-    parts.push(Buffer.from(profileMetadata(p), 'ascii'));
+    parts.push(asciiToBytes(profileMetadata(p)));
   }
 
   // Header/body separator
-  parts.push(Buffer.from('\r\n', 'ascii'));
+  parts.push(asciiToBytes('\r\n'));
 
   // Binary data for each profile
   for (const p of lf.profiles) {
     parts.push(profileRaw(p));
-    parts.push(Buffer.from('\r\n', 'ascii'));
+    parts.push(asciiToBytes('\r\n'));
   }
 
-  return Buffer.concat(parts);
-}
-
-/**
- * Save a LicelFile to disk.
- *
- * @param lf - The file to save
- * @param fname - Output file path
- */
-export function saveLicelFile(lf: LicelFile, fname: string): void {
-  const fs = require('fs');
-  const buf = writeLicelFileToBuffer(lf, fname);
-  fs.writeFileSync(fname, buf);
+  return concatBytes(parts);
 }

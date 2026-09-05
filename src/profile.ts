@@ -96,7 +96,7 @@ export function profileMetadata(profile: LicelProfile): string {
 /**
  * Serialize profile data to raw (unscaled) int32 LE bytes.
  */
-export function profileRaw(profile: LicelProfile): Buffer {
+export function profileRaw(profile: LicelProfile): Uint8Array {
   const scale = scaleFactor(profile);
   const unscaled = new Float64Array(profile.data.length);
   for (let i = 0; i < profile.data.length; i++) {
