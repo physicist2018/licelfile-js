@@ -457,3 +457,6 @@ npm test
 ## License
 
 LGPL-3.0
+
+## Благодарности
+Если кому-то эта библиотека окажется полезной, пожалуйста сошлитесь на проект на GitHub ([licelfile-js](https://github.com/physicist2018/licelfile-js)) в своей публикации.
