@@ -112,7 +112,9 @@ npm install licelfile-js
 | Function | Description |
 |----------|-------------|
 | `selectProfile(lf, isPhoton, wavelength, polarization): LicelProfile \| undefined` | Поиск профиля по типу, длине волны и поляризации |
-| `glue(lf, wvl, h1, h2, polarization): LicelProfile` | Склейка аналогового и фотонного каналов |
+| `glue(lf, wvl, h1, h2, polarization): LicelProfile` | Склейка аналогового и фотонного каналов (deviceID=`"BG"`, аналоговый уровень) |
+| `glueToAnalog(lf, wvl, h1, h2, polarization): LicelProfile` | Склейка, результат на аналоговом уровне (deviceID=`"BT"`, `photon=false`) |
+| `glueToPhoton(lf, wvl, h1, h2, polarization): LicelProfile` | Склейка, результат на фотонном уровне (deviceID=`"BC"`, `photon=true`) |
 | `setMaxDistOnFile(lf, alt): void` | Обрезка всех профилей в файле до высоты `alt` (м) |
 | `setMaxDistOnProfile(profile, alt): void` | Обрезка одного профиля |
 | `scaleFactor(profile): number` | Вычисление scaling-фактора для профиля |
@@ -133,7 +135,9 @@ npm install licelfile-js
 | `packToProfilesList(pack): LicelProfile[]` | Все профили из всех файлов плоским списком |
 | `filterProfilesList(pack, cond): LicelProfile[]` | Фильтрация профилей плоским списком |
 | `selectProfiles(pack, isPhoton, wavelength, polarization): LicelProfile[]` | Выбор профилей по критериям |
-| `gluePack(pack, wvl, h1, h2, polarization): void` | Склейка каналов во всех файлах пакета (mutates in place) |
+| `gluePack(pack, wvl, h1, h2, polarization): void` | Склейка каналов во всех файлах, добавляет BG-профиль (mutates in place) |
+| `gluePackToAnalog(pack, wvl, h1, h2, polarization): void` | Склейка к аналоговому уровню, **заменяет** оригинальный BT-профиль |
+| `gluePackToPhoton(pack, wvl, h1, h2, polarization): void` | Склейка к фотонному уровню, **заменяет** оригинальный BC-профиль |
 | `setMaxDistOnPack(pack, alt): void` | Обрезка всех профилей во всех файлах |
 
 #### Pack operations — Node.js (`import from 'licelfile-js/node'`)
@@ -237,19 +241,38 @@ const photon532s = selectProfile(lf, true, 532, 's');
 
 ### Склейка каналов (glue)
 
-```typescript
-import { glue } from 'licelfile-js';
+Библиотека предоставляет три варианта склейки, различающихся уровнем результирующего сигнала и значением `deviceID`:
 
-// Склейка 355 нм: аналог + фотон, вычисление коэффициента k в диапазоне [500; 2000] м
-const glued = glue(lf, 355, 500, 2000, '');
-console.log('Glued device ID:', glued.deviceID); // "BG"
-console.log('Data length:', glued.data.length);
+| Функция | `deviceID` | `photon` | Уровень данных | Дальняя зона |
+|---------|------------|----------|----------------|--------------|
+| `glue` | `"BG"` | `false` | Аналоговый | `k × photon[i]` |
+| `glueToAnalog` | `"BT"` | `false` | Аналоговый | `k × photon[i]` |
+| `glueToPhoton` | `"BC"` | `true` | Фотонный | `photon[i]` |
+
+```typescript
+import { glue, glueToAnalog, glueToPhoton } from 'licelfile-js';
+
+// Вариант 1 — glue (deviceID="BG", обратная совместимость)
+const glued1 = glue(lf, 355, 500, 2000, '');
+console.log('Glued device ID:', glued1.deviceID); // "BG"
+
+// Вариант 2 — glueToAnalog (deviceID="BT", photon=false, данные на уровне аналога)
+const glued2 = glueToAnalog(lf, 355, 500, 2000, '');
+console.log('Analog-level device ID:', glued2.deviceID); // "BT"
+
+// Вариант 3 — glueToPhoton (deviceID="BC", photon=true, данные на уровне фотона)
+const glued3 = glueToPhoton(lf, 355, 500, 2000, '');
+console.log('Photon-level device ID:', glued3.deviceID); // "BC"
+// Дальняя зона (i > h2/бины) совпадает с исходным фотонным каналом
 ```
 
 Алгоритм склейки:
 1. Находится аналоговый и фотонный профили для указанной длины волны
 2. В диапазоне `[h1, h2]` вычисляется среднее отношение `k = mean(analog[i] / photon[i])`
-3. Результирующий профиль: аналог до `h1`, среднее в `[h1, h2]`, `k × photon` после `h2`
+3. **Для аналогового уровня** (`glue`, `glueToAnalog`): аналог до `h1`, среднее в `[h1, h2]`, `k × photon` после `h2`
+4. **Для фотонного уровня** (`glueToPhoton`): `analog/k` до `h1`, среднее в `[h1, h2]`, `photon` после `h2`
+
+Оба уровня (`glueToAnalog.data / k ≈ glueToPhoton.data`) представляют одну и ту же физическую кривую, но в разных единицах шкалы.
 
 ### Обрезка по высоте
 
@@ -441,17 +464,17 @@ npm run test:watch  # Запуск тестов в watch-режиме
 
 - Парсинг метаданных и 12 профилей
 - Проверку scaling-факторов для аналоговых и фотонных каналов
-- Склейку (glue) 355 нм
+- Склейку (glue, glueToAnalog, glueToPhoton) 355 нм
 - Полный round-trip: проверка идентичности всех 196 560 точек (12 × 16380)
 - Байт-экзактный roundtrip (двойная сериализация)
 - `profileRaw → scale → восстановление исходных данных`
-- Все функции pack (entries/zip/glob, filter, glue, trim, save)
+- Все функции pack (entries/zip/glob, filter, glue/gluePackToAnalog/gluePackToPhoton, trim, save)
 - Roundtrip с модификациями (обрезка, добавление glued-профиля)
 - Browser smoke-тест: сборка ядра esbuild'ом под браузер и round-trip в окружении без `Buffer`/`process`/`require`
 
 ```bash
 npm test
-# 60 tests, 60 passed
+# 70 tests, 70 passed
 ```
 
 ## License
