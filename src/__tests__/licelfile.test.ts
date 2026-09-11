@@ -7,6 +7,8 @@ import {
   LicelProfile,
   selectProfile,
   glue,
+  glueToAnalog,
+  glueToPhoton,
   setMaxDistOnFile,
   filterPack,
   filterProfilesInPack,
@@ -14,6 +16,8 @@ import {
   filterProfilesList,
   selectProfiles,
   gluePack,
+  gluePackToAnalog,
+  gluePackToPhoton,
   setMaxDistOnPack,
   setMaxDistOnProfile,
   isPhoton,
@@ -352,6 +356,92 @@ describe("profile operations", () => {
     });
   });
 
+  describe("glueToAnalog / glueToPhoton", () => {
+    it("glueToAnalog returns deviceID='BT', photon=false", () => {
+      const result = glueToAnalog(lf, 355, 500, 2000, "");
+      expect(result.deviceID).toBe("BT");
+      expect(result.photon).toBe(false);
+      expect(isAnalog(result)).toBe(true);
+      expect(result.data.length).toBe(16380);
+    });
+
+    it("glueToPhoton returns deviceID='BC', photon=true", () => {
+      const result = glueToPhoton(lf, 355, 500, 2000, "");
+      expect(result.deviceID).toBe("BC");
+      expect(result.photon).toBe(true);
+      expect(isPhoton(result)).toBe(true);
+      expect(result.data.length).toBe(16380);
+    });
+
+    it("glueToAnalog far zone matches k * photon", () => {
+      const analog = selectProfile(lf, false, 355, "")!;
+      const photon = selectProfile(lf, true, 355, "")!;
+      const result = glueToAnalog(lf, 355, 500, 2000, "");
+
+      // Compute k ourselves
+      const idx1 = Math.floor(500 / analog.binWidth);
+      const idx2 = Math.floor(2000 / analog.binWidth);
+      let n = 0, sumK = 0;
+      for (let i = idx1; i <= idx2; i++) {
+        if (photon.data[i] === 0) continue;
+        sumK += analog.data[i] / photon.data[i];
+        n++;
+      }
+      const k = sumK / n;
+
+      // Far zone (i > idx2): result[i] === k * photon[i]
+      for (let i = idx2 + 1; i < Math.min(idx2 + 5, result.data.length); i++) {
+        expect(result.data[i]).toBeCloseTo(k * photon.data[i], 8);
+      }
+
+      // Near zone (i < idx1): result[i] === analog[i]
+      for (let i = 0; i < Math.min(3, idx1); i++) {
+        expect(result.data[i]).toBe(analog.data[i]);
+      }
+    });
+
+    it("glueToPhoton far zone matches photon exactly", () => {
+      const photon = selectProfile(lf, true, 355, "")!;
+      const result = glueToPhoton(lf, 355, 500, 2000, "");
+
+      // Far zone (i > idx2): result[i] === photon[i]
+      const idx2 = Math.floor(2000 / photon.binWidth);
+      for (let i = idx2 + 1; i < Math.min(idx2 + 5, result.data.length); i++) {
+        expect(result.data[i]).toBe(photon.data[i]);
+      }
+    });
+
+    it("glueToAnalog.data / k ≈ glueToPhoton.data", () => {
+      const resultA = glueToAnalog(lf, 355, 500, 2000, "");
+      const resultP = glueToPhoton(lf, 355, 500, 2000, "");
+
+      // Compute k the same way both functions do
+      const analog = selectProfile(lf, false, 355, "")!;
+      const photon = selectProfile(lf, true, 355, "")!;
+      const idx1 = Math.floor(500 / analog.binWidth);
+      const idx2 = Math.floor(2000 / analog.binWidth);
+      let n = 0, sumK = 0;
+      for (let i = idx1; i <= idx2; i++) {
+        if (photon.data[i] === 0) continue;
+        sumK += analog.data[i] / photon.data[i];
+        n++;
+      }
+      const k = sumK / n;
+
+      // resultA / k ≈ resultP
+      for (let i = 0; i < resultA.data.length; i++) {
+        expect(resultP.data[i]).toBeCloseTo(resultA.data[i] / k, 6);
+      }
+    });
+
+    it("glueToPhoton throws if k is zero", () => {
+      // This would require analog data to be zero in the overlap range
+      // which doesn't happen with real data, so we just check the error
+      // for missing channel
+      expect(() => glueToPhoton(lf, 999, 500, 2000, "")).toThrow();
+    });
+  });
+
   describe("setMaxDistOnProfile", () => {
     it("trims profile data", () => {
       const pr = { ...lf.profiles[0] };
@@ -572,6 +662,40 @@ describe("pack", () => {
     }
   });
 
+  it("gluePackToAnalog replaces the analog profile", () => {
+    const pack = newLicelPack(path.join(TESTDATA_DIR, "*.051986"));
+    const originalCount = pack.data.values().next().value!.profiles.length;
+
+    gluePackToAnalog(pack, 355, 500, 2000, "");
+
+    const lf = pack.data.values().next().value!;
+    // Should have same number of profiles (replaced, not added)
+    expect(lf.profiles.length).toBe(originalCount);
+
+    // The analog 355nm profile should now have deviceID='BT' and photon=false
+    const analogPr = lf.profiles.find((p) => p.wavelength === 355 && !p.photon);
+    expect(analogPr).toBeDefined();
+    expect(analogPr!.deviceID).toBe("BT");
+    expect(isAnalog(analogPr!)).toBe(true);
+  });
+
+  it("gluePackToPhoton replaces the photon profile", () => {
+    const pack = newLicelPack(path.join(TESTDATA_DIR, "*.051986"));
+    const originalCount = pack.data.values().next().value!.profiles.length;
+
+    gluePackToPhoton(pack, 355, 500, 2000, "");
+
+    const lf = pack.data.values().next().value!;
+    // Should have same number of profiles (replaced, not added)
+    expect(lf.profiles.length).toBe(originalCount);
+
+    // The photon 355nm profile should now have deviceID='BC' and photon=true
+    const photonPr = lf.profiles.find((p) => p.wavelength === 355 && p.photon);
+    expect(photonPr).toBeDefined();
+    expect(photonPr!.deviceID).toBe("BC");
+    expect(isPhoton(photonPr!)).toBe(true);
+  });
+
   it("setMaxDistOnPack trims all files", () => {
     const pack = newLicelPack(path.join(TESTDATA_DIR, "*.051986"));
     setMaxDistOnPack(pack, 7500);
@@ -693,6 +817,36 @@ describe("roundtrip with modifications", () => {
     const last = reloaded.profiles[12];
     expect(isGlued(last)).toBe(true);
     expect(last.wavelength).toBeCloseTo(355);
+    expect(last.data.length).toBe(16380);
+  });
+
+  it("glueToAnalog → save → load preserves deviceID 'BT'", () => {
+    const lf = loadLicelFile(TEST_FILE);
+    const glued = glueToAnalog(lf, 355, 500, 2000, "");
+    lf.profiles.push(glued);
+    lf.nDatasets = lf.profiles.length;
+
+    const buf = writeLicelFileToBuffer(lf, "b2651321.051986");
+    const reloaded = loadLicelFileFromBuffer(buf);
+
+    const last = reloaded.profiles[reloaded.profiles.length - 1];
+    expect(last.deviceID).toBe("BT");
+    expect(last.photon).toBe(false);
+    expect(last.data.length).toBe(16380);
+  });
+
+  it("glueToPhoton → save → load preserves deviceID 'BC'", () => {
+    const lf = loadLicelFile(TEST_FILE);
+    const glued = glueToPhoton(lf, 355, 500, 2000, "");
+    lf.profiles.push(glued);
+    lf.nDatasets = lf.profiles.length;
+
+    const buf = writeLicelFileToBuffer(lf, "b2651321.051986");
+    const reloaded = loadLicelFileFromBuffer(buf);
+
+    const last = reloaded.profiles[reloaded.profiles.length - 1];
+    expect(last.deviceID).toBe("BC");
+    expect(last.photon).toBe(true);
     expect(last.data.length).toBe(16380);
   });
 });

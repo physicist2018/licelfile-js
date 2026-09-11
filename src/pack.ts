@@ -2,8 +2,8 @@ import { unzipSync, zipSync, ZipOptions } from "fflate";
 import { LicelFile, LicelPack, LicelProfile } from "./types";
 import { baseName, isValidFilename } from "./utils";
 import { loadLicelFileFromBuffer } from "./parser";
-import { isGlued } from "./profile";
-import { selectProfile, glue, setMaxDistOnFile, writeFileToBuffer } from "./file";
+import { isGlued, isAnalog, isPhoton } from "./profile";
+import { selectProfile, glue, glueToAnalog, glueToPhoton, setMaxDistOnFile, writeFileToBuffer } from "./file";
 
 /**
  * Create a new LicelPack by parsing raw file contents.
@@ -205,13 +205,14 @@ export function gluePack(
     try {
       const glued = glueFromFile(lf, wvl, h1, h2, polarization);
 
-      // Replace existing glued profile for the same wavelength and polarization
+      // Use the actual polarization from the result (handles '' wildcard)
+      const actualPola = glued.polarization;
       let replaced = false;
       for (let i = 0; i < lf.profiles.length; i++) {
         if (
           isGlued(lf.profiles[i]) &&
           lf.profiles[i].wavelength === wvl &&
-          lf.profiles[i].polarization === polarization
+          lf.profiles[i].polarization === actualPola
         ) {
           lf.profiles[i] = glued;
           replaced = true;
@@ -239,6 +240,94 @@ function glueFromFile(
   polarization: string,
 ): LicelProfile {
   return glue(lf, wvl, h1, h2, polarization);
+}
+
+/**
+ * Shared pack-level glue implementation.
+ */
+type PackGlueTarget = 'analog' | 'photon';
+
+function gluePackImpl(
+  pack: LicelPack,
+  wvl: number,
+  h1: number,
+  h2: number,
+  polarization: string,
+  target: PackGlueTarget,
+): void {
+  const glueFn = target === 'analog' ? glueToAnalog : glueToPhoton;
+  const isTypeCheck = target === 'analog' ? isAnalog : isPhoton;
+
+  for (const [fname, lf] of pack.data) {
+    try {
+      const glued = glueFn(lf, wvl, h1, h2, polarization);
+
+      // Replace the original analog / photon profile.
+      // Use the actual polarization from the glued result (handles the ''
+      // wildcard: selectProfile picks the first match, and we match that).
+      const actualPola = glued.polarization;
+      let replaced = false;
+      for (let i = 0; i < lf.profiles.length; i++) {
+        if (
+          isTypeCheck(lf.profiles[i]) &&
+          lf.profiles[i].wavelength === wvl &&
+          lf.profiles[i].polarization === actualPola
+        ) {
+          lf.profiles[i] = glued;
+          replaced = true;
+          break;
+        }
+      }
+
+      if (!replaced) {
+        lf.profiles.push(glued);
+      }
+
+      lf.nDatasets = lf.profiles.length;
+    } catch (err: any) {
+      throw new Error(`${fname}: ${err.message}`);
+    }
+  }
+}
+
+/**
+ * Glue analog and photon channels **to the analog level** for each file in the pack.
+ * Replaces the original analog profile for the same wavelength/polarization.
+ *
+ * @param pack - The pack (mutated in place)
+ * @param wvl - Wavelength in nm
+ * @param h1 - Start of glue range in meters
+ * @param h2 - End of glue range in meters
+ * @param polarization - Polarization string, or "" to match any
+ */
+export function gluePackToAnalog(
+  pack: LicelPack,
+  wvl: number,
+  h1: number,
+  h2: number,
+  polarization: string,
+): void {
+  gluePackImpl(pack, wvl, h1, h2, polarization, 'analog');
+}
+
+/**
+ * Glue analog and photon channels **to the photon level** for each file in the pack.
+ * Replaces the original photon profile for the same wavelength/polarization.
+ *
+ * @param pack - The pack (mutated in place)
+ * @param wvl - Wavelength in nm
+ * @param h1 - Start of glue range in meters
+ * @param h2 - End of glue range in meters
+ * @param polarization - Polarization string, or "" to match any
+ */
+export function gluePackToPhoton(
+  pack: LicelPack,
+  wvl: number,
+  h1: number,
+  h2: number,
+  polarization: string,
+): void {
+  gluePackImpl(pack, wvl, h1, h2, polarization, 'photon');
 }
 
 /**

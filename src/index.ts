@@ -37,6 +37,8 @@ export {
 export {
   selectProfile,
   glue,
+  glueToAnalog,
+  glueToPhoton,
   setMaxDistOnFile,
   writeFileToBuffer,
 } from './file';
@@ -50,6 +52,8 @@ export {
   filterProfilesList,
   selectProfiles,
   gluePack,
+  gluePackToAnalog,
+  gluePackToPhoton,
   setMaxDistOnPack,
   savePackToZipBuffer,
 } from './pack';
